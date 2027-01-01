@@ -119,7 +119,10 @@ def metadata(page):
     if info.get("mime") not in ("image/jpeg", "image/png"):
         return None
     url = info.get("thumburl")
-    if not url or urllib.parse.urlparse(url).hostname != "upload.wikimedia.org":
+    if not url:
+        return None
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ("upload.wikimedia.org", "thumb.wikimedia.org"):
         return None
     raw = info.get("extmetadata", {})
     def get(key):
@@ -212,16 +215,11 @@ def run(args):
                    if r.get("group") in GROUPS
                    and re.fullmatch(r"(landscapes|auroras|astronomy|weather|ice)-[0-9a-f]{20}\.jpg", key)
                    and (args.output / key).is_file()}
-        counts = collections.Counter(r["group"] for r in records.values())
+        # Allocate each refresh across the configured categories, even if a
+        # small gallery runs out of eligible new images before reaching its cap.
         jobs = collections.Counter()
-        planned = counts.copy()
         for _ in range(args.limit):
-            room = [g for g in GROUPS if planned[g] < GROUPS[g][0]]
-            if room:
-                group = min(room, key=lambda g: (planned[g] / GROUPS[g][0], random.random()))
-                planned[group] += 1
-            else:
-                group = random.choices(list(GROUPS), weights=[v[0] for v in GROUPS.values()])[0]
+            group = min(GROUPS, key=lambda g: ((jobs[g] + 1) / GROUPS[g][0], random.random()))
             jobs[group] += 1
 
         total_added = 0
